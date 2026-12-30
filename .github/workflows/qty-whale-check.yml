@@ -88,9 +88,11 @@ jobs:
             const {sessionId}=await call('Target.attachToTarget',{targetId,flatten:true})
             const send=(m,p)=>call(m,p,sessionId)
             await send('Network.setCacheDisabled',{cacheDisabled:true})
-            const until=Date.now()+600000
+            const until=Date.now()+95000
             let ok=false
             while(Date.now()<until&&!ok) {
+              await send('Page.navigate',{url:'about:blank'})
+              await sleep(250)
               const nav=await send('Page.navigate',{url})
               if(!nav.errorText) {
                 const checks=[]
