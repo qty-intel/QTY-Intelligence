@@ -1459,6 +1459,9 @@ dialog .row{position:sticky;top:-18px;background:white;padding:10px 0}
 .qtyi-economic-panel{min-width:0;overflow-wrap:anywhere;font:13px/1.6 Inter,"Malgun Gothic",sans-serif;color:#0f172a}.qtyi-economic-head{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;color:#64748b;font-size:12px}.qtyi-economic-panel a{color:#334155;text-decoration:underline;text-underline-offset:2px}.qtyi-economic-note{font-size:12px;color:#64748b;margin:6px 0}.qtyi-economic-row{padding:8px 10px;border:1px solid #e2e8f0;border-radius:4px;background:#f8fafc;margin-top:5px}.qtyi-economic-row strong{font-weight:600}.qtyi-economic-panel[data-state=UNAVAILABLE] [role=status]{background:#f1f5f9;border-radius:4px;padding:8px}.qtyi-economic-list{display:grid;gap:4px}
 
 .weekgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin:12px 0}.weekgrid a{text-align:center;background:#f8fafc;border:1px solid #e5e7eb;border-radius:5px;padding:5px 0;font-size:12px}.weekgrid a:first-child{color:#ab2430;background:#fff5f5}.weekgrid b{display:block}
+#flow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}#flow small{display:block;font-size:11px}#flow summary{font-size:12px}.mini{margin-top:7px;padding:6px;border:1px solid #e5e7eb;border-radius:5px;font-size:12px;background:#fff}.barline{display:grid;grid-template-columns:38px 1fr 58px;align-items:center;gap:2px;font-variant-numeric:tabular-nums;font-size:11px}.barline span:last-child{text-align:right}.track{position:relative;height:7px;background:#f1f5f9}.track i{position:absolute;height:100%}.signed:after{content:'';position:absolute;left:50%;height:100%;border-left:1px solid #aaa}
+#hero .grid p,details p,.stockText p{white-space:pre-line;overflow-wrap:anywhere;word-break:normal;max-height:none;display:block;overflow:visible}.chips{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0}.chips button[aria-pressed=true]{color:#962c32;border-color:#d29292;background:#fff4f4}.stockText{padding:9px;background:#f8fafc;font-size:13px}.stockText p{margin-top:6px}
+@media(max-width:640px){#flow{grid-template-columns:1fr}}
 </style><script defer src="./briefings/read.js"></script></head><body>
 <header><b>QTY <span>Insight</span></b><a href="./about.html">사업부 소개 ↗</a></header><nav><strong>시장 브리핑</strong></nav>
 <main><div class="bar"><div><button id="back" aria-label="전날">❮</button><input id="day" aria-label="브리핑 날짜" type="date"><button id="forward" aria-label="다음 날">❯</button><button id="yesterday">어제</button><button id="today">오늘</button><button id="week">1주일 전</button><button id="calendar">▣ 증시 캘린더</button></div><div><button id="pdf">⤓ PDF 리포트</button><button id="reload">⟳ 새로고침</button></div></div>
@@ -1507,10 +1510,10 @@ dialog .row{position:sticky;top:-18px;background:white;padding:10px 0}
 </div>
 <p class="font-body-xs text-body-xs text-slate-600 leading-relaxed"><span id="f95"></span></p>
 </div>
-</div><div><b class="muted">투자심리 · 투자자별 수급</b><p id="flow"></p></div></div></div>
+</div><div><div id="flow"></div></div></div></div>
 <section><div class="row"><h2><span style="color:#ea3140">◉</span> 회차별 브리핑 <small id="count"></small></h2><div class="filters" id="tabs"></div></div><div id="list"></div><div class="pager"><select id="filter" aria-label="회차 종류"></select><button id="prior">이전</button><span id="page"></span><button id="next">다음</button><button class="link read">선택 회차 원문</button></div></section>
 <section><div class="row"><h2>▤ 이전 브리핑</h2><small id="prevdate"></small></div><div id="prev"></div></section></div>
 <aside><section><h2><span style="color:#008862">▦</span> 업종 · 테마 동향</h2><div id="sectors" style="margin-top:12px"></div></section>
-<section><div class="row"><h2><span style="color:#ea3140">↗</span> 종목 동향</h2><button class="read">원문 보기 ❯</button></div><p class="note">구조화 종목 자료 미제공<br>원문에서 관련 내용을 확인하세요.</p></section>
+<section><div class="row"><h2><span style="color:#ea3140">↗</span> 종목 동향</h2><button class="read">원문 보기 ❯</button></div><div id="stocks"></div></section>
 <section><h2><span style="color:#ea3140">▣</span> 주요 경제지표 일정</h2><div id="economic"><div class="weekgrid"></div></div></section></aside></div></main>
 <dialog><div class="row"><h2 id="title"></h2><button id="close">닫기</button></div><pre></pre></dialog></body></html>

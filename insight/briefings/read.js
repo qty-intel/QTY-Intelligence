@@ -67,16 +67,12 @@ function render(){
  }
  if(!current){msg.textContent=rows.length?'선택한 날짜에 게시된 브리핑이 없습니다.':'아직 게시된 시장 브리핑이 없습니다.';return}
  showCalendar(day.value);const parts=current.body.split(/\n\s*\n/).map(x=>x.trim()).filter(Boolean);
- const sector=parts.filter(x=>/^[^\n]{1,30} — .+/.test(x));
- const clip=(x,n)=>x.length>n?x.slice(0,n)+'…':x;
+ const sector=showTrends(parts);
  const excerpts=[parts[0],...(sector.length>=2?sector:parts.slice(1))];
  const fields=[current.category,'QTY 원문',time(current)+' KST','원문 보기',date(current)+' '+time(current)+' '+current.category+' · '+headline(current),'관찰 기록입니다. 매매 신호로 사용하지 않습니다.'];
- for(let i=0;i<3;i++)fields.push('본문 발췌 '+(i+1),clip(excerpts[i]||'',105));
+ for(let i=0;i<3;i++)fields.push('본문 발췌 '+(i+1),excerpts[i]||'');
  fields.forEach((v,i)=>text('f'+(84+i),v));
- text('flow',clip(parts.find(x=>/^수급\n/.test(x))?.slice(3)||'이 회차에 별도 수급 문단이 없습니다.',180));
- const box=$('#sectors');box.replaceChildren();
- for(const x of sector){const k=x.indexOf(' — '),d=add(box,'details','');add(d,'summary',x.slice(0,k));add(d,'p',x.slice(k+3))}
- if(!sector.length)box.textContent='이 회차에 별도 업종별 자료가 없습니다.';
+ charts(parts);
  const prev=rows.filter(p=>date(p)<day.value);
  text('prevdate',prev.length?date(prev[0]):'');$('#prev').replaceChildren();
  for(const p of prev.slice(0,2)){const a=add($('#prev'),'a',p.category+' '+time(p));a.className='note';a.href='#'+p.id;add(a,'p',headline(p))}
@@ -248,3 +244,121 @@ window.QTYInsightEconomic=Object.freeze({project,panel});
 })();
 
 ;
+function fold(parent,label,body){
+ const d=add(parent,'details','');add(d,'summary',label);add(d,'p',body);return d
+}
+const number=s=>Number(s.replaceAll(',',''));
+function breadth(s){
+ const data={};
+ for(const m of s.matchAll(/(코스피|코스닥)(?:(?!코스피|코스닥|[.]\s).){0,78}?상승\s*([\d,]+)(?![\d,.]%)(?:개)?(?:(?!코스피|코스닥).){0,29}?하락\s*([\d,]+)(?:개)?[·,\s]+보합\s*([\d,]+)개/g)){
+  if(!data[m[1]])data[m[1]]=m.slice(2).map(x=>number(x.replace(/,$/,'')))
+ }
+ if(/코스피에서는 오른 종목이 내린 종목보다 [\d,]+개, 코스닥에서는 [\d,]+개 많았습니다/.test(s)){
+ const m=s.match(/코스피에서는 오른 종목이 내린 종목보다 ([\d,]+)개, 코스닥에서는 ([\d,]+)개 많았습니다/);
+ data.코스피=[number(m[1])];data.코스닥=[number(m[2])]
+ }
+ const diff=s.match(/코스피는 오른 종목이 내린 종목보다 ([\d,]+)개 많지만 코스닥은 내린 종목이 ([\d,]+)개 더 많/);
+ if(diff){data.코스피=[number(diff[1])];data.코스닥=[-number(diff[2])]}
+ return data
+}
+function cash(s){
+ const data={};
+ for(const segment of s.split(/(?=코스피|코스닥)/)){
+ const market=segment.slice(0,3);if(!['코스피','코스닥'].includes(market)||data[market])continue;
+ const group={},pending=[];
+ for(const x of segment.split(/\.\s|직전|프로그램/)[0].matchAll(/(기관|외국인|개인)(?:은|는|이|가)?\s*([+-]?[\d,]+(?:\.\d+)?)억\s*원|순매(수|도)/g)){
+  if(x[1]){
+    if(/^[+-]/.test(x[2]))group[x[1]]=number(x[2]);
+    else pending.push([x[1],number(x[2])])
+  }else for(const [k,v] of pending.splice(0))group[k]=v*(x[3]==='도'?-1:1)
+ }
+ if(Object.keys(group).length===3)data[market]=['외국인','기관','개인'].map(k=>group[k])
+ }
+ return data
+}
+function charts(parts){
+ const target=$('#flow');target.replaceChildren();
+ const index=parts.find(x=>/^지수와 등락 종목 수\n/.test(x))?.split('\n').slice(1).join('\n')||'';
+ const flow=parts.find(x=>/^수급\n/.test(x))?.slice(3)||'';
+ for(const [title,raw,values] of [['시장 너비',index,breadth(index)],['투자자별 수급',flow,cash(flow)]]){
+  const col=add(target,'div','');const isFlow=title==='투자자별 수급',diff=Object.values(values).some(v=>v.length===1);
+  add(col,'b',title);add(col,'small',isFlow?'순매수 + / 순매도 − · 억 원':diff?'상승 − 하락 · 종목 수':'상승 / 하락 / 보합 · 종목 수');
+  const stamp=raw.match(/\d+시 \d+분(?: \d+초)?/);
+  add(col,'small',current.category==='장전'&&raw.includes('어제')?'전 거래일':!isFlow&&raw.includes('네이버 화면')?'네이버 · 시각 미확인':(stamp?.[0]||'시각 미확인')+(raw.includes('잠정')?' 잠정':''));
+  for(const market of ['코스피','코스닥']){
+   const v=values[market];if(!v)continue;
+   const card=add(col,'div','');card.className='mini';card.dataset.market=market;card.dataset.values=v.join(',');
+   add(card,'strong',market);
+   const labels=isFlow?['외국인','기관','개인']:diff?['차이']:['상승','하락','보합'];
+   const max=Math.max(1,...v.map(Math.abs));
+   v.forEach((n,i)=>{
+    const line=add(card,'div','');line.className='barline';add(line,'span',labels[i]);
+    const track=add(line,'span','');track.className='track';const bar=add(track,'i','');
+    const signed=isFlow||diff;const sign=signed?Math.sign(n):[1,-1,0][i];
+    const size=Math.abs(n)/max*(signed?50:100);
+    if(signed)track.classList.add('signed');
+    bar.style.cssText='background:'+ (sign>0?'#c43c41':sign<0?'#2860ac':'#8795a5')+';width:'+size+'%;left:'+(signed?(n<0?50-size:50):0)+'%';
+    add(line,'span',(signed&&n>0?'+':'')+n.toLocaleString('ko-KR'))
+   })
+  }
+  if(!Object.keys(values).length)add(col,'small','공개 원문에서 수치를 확인할 수 없습니다.');
+  if(raw)fold(col,'원문 전체 보기',raw)
+ }
+}
+function showTrends(parts){
+ const box=$('#sectors'),stocks=$('#stocks');box.replaceChildren();stocks.replaceChildren();
+ const publicBody=current.body.split(/\n주요 출처\n/)[0];
+ const lines=publicBody.split(/\n/).map(x=>x.trim()).filter(Boolean);
+ const groups=[],themes=[];
+ let within=false;
+ for(const line of lines){
+  if(line==='업종별 흐름'){within=true;continue}
+  if(/^(함께 봐야 할 변수|시장 전망|주요 출처|한 줄 정리)$/.test(line))within=false;
+  const m=line.match(/^(.{1,40}?)(?:\s+—\s+|\s{2,}·\s{2,})(.+)$/);
+  if(m&&(within||/%|보합|미확인/.test(m[2])))groups.push(m.slice(1));
+  else if(within)themes.push(line)
+ }
+ if(themes.length)fold(box,'업종별 흐름 · 테마 동향',themes.join('\n\n'));
+ for(const [name,body] of groups)fold(box,name,body);
+ if(!box.children.length)add(box,'small','공개 원문에 구분된 업종별 문단이 없습니다.');
+ const names=new Set((current.body.match(/(?:^|\n)관찰 대상 종목\n([^\n]+)/)?.[1]||'').split('#').map(x=>x.trim()).filter(Boolean));
+ const sentences=lines.filter(x=>!x.startsWith('http')).flatMap(x=>x.split(/(?<=다\.)\s+/));
+ const chips=add(stocks,'div','');chips.className='chips';
+ const out=add(stocks,'div','');out.className='stockText';
+ const matches=(s,name)=>s.includes(name)&&![...names].some(other=>other!==name&&other.includes(name)&&s.split(other).join('').indexOf(name)<0);
+ function insert(name){
+  const facts=groups.flatMap(x=>x[1].split(/,\s+/)).filter(x=>x.startsWith(name+' '));
+  const notes=sentences.filter(x=>!groups.some(g=>x.startsWith(g[0]+' '))&&matches(x,name));
+  const button=add(chips,'button',name);button.type='button';
+  button.onclick=()=>{
+   for(const el of chips.children)el.setAttribute('aria-pressed',String(el===button));
+   out.replaceChildren();add(out,'b',name);
+   const entries=new Set([...facts,...notes]);if(!entries.size)add(out,'p','관찰 목록에만 기재된 종목입니다.');
+   for(const fact of entries)add(out,'p',fact)
+  }
+ }
+ for(const name of names)insert(name);
+ verifiedDetails(current,parts,box,chips,names,insert);
+ if(names.size)chips.firstChild.click();else for(const [name,body] of groups)fold(stocks,name,body);
+ return groups.map(g=>g.join(' — '))
+}
+let referenceLoad;
+async function verifiedDetails(post,parts,box,chips,names,insert){
+ try{
+  referenceLoad??=fetch(new URL('briefing-references.json',calendarBase),{cache:'no-cache'}).then(r=>r.ok?r.json():{});
+  const ref=(await referenceLoad)[post.id];
+  if(!ref||ref.title!==post.title||!Array.isArray(ref.sectors)||!Array.isArray(ref.stocks))return;
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(post.body));
+  if(Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('')!==ref.sha256||!chips.isConnected)return;
+  const used=new Set([...box.querySelectorAll('summary')].map(x=>x.textContent));
+  for(const [pos,labels] of ref.sectors){
+   if(!Number.isInteger(pos)||!parts[pos]||!Array.isArray(labels)||!labels.length||!labels.every(n=>typeof n==='string'&&n&&parts[pos].includes(n)))continue;
+   const title=labels.join(' · ');if(!used.has(title)){box.querySelector('small')?.remove();fold(box,title,parts[pos]);used.add(title)}
+  }
+  for(const [code,name] of ref.stocks){
+   if(!/^[0-9A-Z]{6}$/.test(code)||typeof name!=='string'||!name||!post.body.includes(name)||names.has(name))continue;
+   names.add(name);insert(name)
+  }
+  if(!chips.querySelector('[aria-pressed=true]'))chips.firstChild?.click()
+ }catch{/* The approved post remains readable without a reference file. */}
+}
