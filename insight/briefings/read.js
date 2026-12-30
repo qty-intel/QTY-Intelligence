@@ -116,7 +116,7 @@ function render(keep=false){
    label.parentElement.parentElement.hidden=!raw;
  }
  fields.forEach((v,i)=>text('f'+(84+i),v));
- charts(parts);
+ charts();
  const prev=rows.filter(p=>date(p)<day.value);
  text('prevdate',prev.length?date(prev[0]):'');$('#prev').replaceChildren();
  for(const p of prev.slice(0,2)){const a=add($('#prev'),'a',p.category+' '+time(p));a.className='note';a.onclick=e=>{if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){e.preventDefault();showPost(p)}};a.href=(archive?'./index.html':'')+'#'+p.id;add(a,'p',headline(p))}
@@ -340,13 +340,13 @@ function cash(s){
  return data
 }
 // Market breadth uses the briefing's own approved KST observations, independent of the index candles.
+function validKST(s){return typeof s==='string'&&/^\d{4}-\d\d-\d\dT[0-2]\d:[0-5]\d:[0-5]\d$/.test(s)&&
+   Number.isFinite(Date.parse(s+'Z'))&&new Date(s+'Z').toISOString().slice(0,19)===s}
 function validBreadth(p,m){
- const stamp=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\dT[0-2]\d:[0-5]\d:[0-5]\d$/.test(s)&&
-   Number.isFinite(Date.parse(s+'Z'))&&new Date(s+'Z').toISOString().slice(0,19)===s;
  const counts=a=>Array.isArray(a)&&a.length===3&&a.every(n=>Number.isSafeInteger(n)&&n>=0)&&a.some(n=>n>0);
  const day=date(p),cut=day+'T'+time(p)+':59';
- if(!m||!counts(m.kospi)||!counts(m.kosdaq)||!stamp(m.checked)||m.checked>cut||
-    (m.asof!==null&&(!stamp(m.asof)||m.asof>m.checked))||
+ if(!m||!counts(m.kospi)||!counts(m.kosdaq)||!validKST(m.checked)||m.checked>cut||
+    (m.asof!==null&&(!validKST(m.asof)||m.asof>m.checked))||
     !Array.isArray(m.limits)||m.limits.length!==2||!m.limits.every(x=>['','별도','포함'].includes(x))||
     typeof m.source!=='string'||!m.source.trim()||m.source.length>40)return false;
  if(m.phase==='close'){
@@ -407,14 +407,104 @@ async function drawBreadth(col,post){
  col.dataset.sourcePost=p.id;
  drawColumn(col,'시장 너비',detail,{코스피:m.kospi,코스닥:m.kosdaq},label,m.limits)
 }
-function charts(parts){
+// KST observations for both cash markets. Values are signed net purchases in 억 원,
+// always in the order foreign investors, institutions, individuals.
+function validInvestorFlow(p,m){
+ const amounts=a=>Array.isArray(a)&&a.length===3&&a.every(n=>Number.isFinite(n)&&Math.abs(n)<=Number.MAX_SAFE_INTEGER);
+ const day=date(p),cut=day+'T'+time(p)+':59';
+ if(!m||m.unit!=='억원'||(m.scope!==undefined&&m.scope!=='regular')||!amounts(m.kospi)||!amounts(m.kosdaq)||
+    typeof m.source!=='string'||!m.source.trim()||m.source.length>40||
+    !validKST(m.day+'T00:00:00')||m.day>day||!validKST(m.checked)||m.checked>cut||m.checked.slice(0,10)<m.day||
+    (m.asof!==null&&(!validKST(m.asof)||m.asof.slice(0,10)!==m.day||m.asof>m.checked))||
+    (m.approx!==undefined&&(!Array.isArray(m.approx)||m.approx.length!==6||!m.approx.every(v=>typeof v==='boolean'))))return false;
+ const prior=m.day<day;
+ if(prior&&p.category!=='장전'&&m.closedDay!==true)return false;
+ if(m.phase==='previous')return prior&&m.asof===null&&m.status==='unverified';
+ const end=m.sessionClose??'15:30:00';
+ if(!['15:30:00','16:30:00'].includes(end))return false;
+ if(m.phase==='intraday'){
+  const clock=(m.asof||m.checked).slice(11);
+  return !prior&&!m.closedDay&&['장중','섹터 모멘텀'].includes(p.category)&&m.status==='preliminary'&&
+   clock>='09:00:00'&&clock<end
+ }
+ if(m.phase!=='close'||!m.asof||m.asof.slice(11)!==end||
+    (!prior&&(m.closedDay||!['장마감','야간'].includes(p.category))))return false;
+ if(m.status==='preliminary')return true;
+ // Neither the time of retrieval nor a later bulletin establishes finality.
+ return m.status==='final'&&m.scope==='regular'&&validKST(m.confirmedAt)&&
+  m.asof<=m.confirmedAt&&m.confirmedAt<=m.checked&&!m.approx?.some(Boolean)
+}
+async function domesticFlow(post){
+ const refs=await references(),day=date(post);
+ const candidates=[];
+ const beforeOpen=post.category==='장전';
+ let holidayDay;
+ // A carried close must identify the last trading day in an authenticated holiday bulletin.
+ for(const p of rows){
+  if(date(p)!==day||time(p)>time(post))continue;
+  const ref=refs[p.id],m=ref?.investorFlow;
+  if(m?.closedDay===true&&m.day<day&&validInvestorFlow(p,m)&&await matchesPost(p,ref)){
+   holidayDay=m.day;break
+  }
+ }
+ for(const p of rows){
+  if(date(p)>day||p.title.slice(0,16)>post.title.slice(0,16))continue;
+  if(date(p)<day&&(!(beforeOpen||holidayDay)||!['장마감','야간'].includes(p.category)))continue;
+  const ref=refs[p.id],m=ref?.investorFlow;
+  if(!validInvestorFlow(p,m))continue;
+  if(m.day!==day&&!beforeOpen&&m.day!==holidayDay)continue;
+  if(p!==post&&date(p)===day&&time(p)===time(post))continue;
+  if(!await matchesPost(p,ref))continue;
+  candidates.push({p,m});
+ }
+ // Only an approved final can replace a closing snapshot. Never import foreign-session data.
+ const rank=m=>m.status==='final'?3:m.phase==='close'?2:m.phase==='intraday'?1:0;
+ candidates.sort((a,b)=>{
+  const order=b.m.day.localeCompare(a.m.day)||rank(b.m)-rank(a.m);
+  if(order)return order;
+  if(a.m.phase==='intraday')return (b.m.asof||'').localeCompare(a.m.asof||'')||b.m.checked.localeCompare(a.m.checked);
+  if(a.m.status==='final'&&b.m.confirmedAt!==a.m.confirmedAt)return b.m.confirmedAt.localeCompare(a.m.confirmedAt);
+  return a.p.title.slice(0,16).localeCompare(b.p.title.slice(0,16))
+ });
+ if(candidates.length)return candidates[0];
+ // Preserve the display of older archives that predate structured references.
+ if(refs[post.id]&&!rows.some(p=>date(p)<=day&&refs[p.id]?.investorFlow)&&
+    rows.some(p=>date(p)>day&&refs[p.id]?.investorFlow)&&await matchesPost(post,refs[post.id]))return {p:post,legacy:true}
+}
+async function drawInvestorFlow(col,post){
+ let info;
+ try{info=await domesticFlow(post)}catch{}
+ if(!col.isConnected||current!==post)return;
+ col.replaceChildren();
+ const {p,m,legacy}=info||{},title='투자자별 수급';
+ if(legacy){
+  const raw=p.body.split(/\n\s*\n/).map(s=>s.trim()).find(s=>s.startsWith('수급\n'))?.slice(3)||'';
+  return drawColumn(col,title,raw,cash(raw))
+ }
+ if(!m){add(col,'b',title);add(col,'small','국내 투자자별 수급 미확인');return}
+ const d=m.day.slice(5).replace('-','.');
+ let label;
+ if(m.phase==='close')label=d+' '+m.asof.slice(11,16)+' 마감 · '+(m.status==='final'?'확정':'잠정');
+ else if(m.phase==='previous')label=d+' 집계 · 확정 미확인';
+ else{
+  label=m.asof?m.asof.slice(11)+' 기준':'집계 시각 미표시';
+  label+=['장마감','야간'].includes(post.category)?' · 마감 미확인':p===post?' · 잠정':' · 직전 잠정'
+ }
+ const raw=p.body.match(/(?:^|\n)수급\n([\s\S]*?)(?=\n\s*\n(?:주요 뉴스|시장이 움직인 이유|업종별 흐름|주요 출처)\s*\n|$)/)?.[1]?.trim();
+ const detail=m.source+' · '+m.checked.slice(5,10).replace('-','.')+' '+m.checked.slice(11)+' 확인'+
+   (raw&&p.category!=='야간'&&!m.closedDay?'\n\n'+raw:'');
+ col.dataset.sourcePost=p.id;
+ col.dataset.status=m.status;
+ drawColumn(col,title,detail,{코스피:m.kospi,코스닥:m.kosdaq},label,null,m.approx||[])
+}
+function charts(){
  const target=$('#flow');target.replaceChildren();
  const col=add(target,'div','');add(col,'b','시장 너비');
  drawBreadth(col,current);
- const flow=parts.find(x=>/^수급\n/.test(x))?.slice(3)||'';
- drawColumn(add(target,'div',''),'투자자별 수급',flow,cash(flow))
+ const f=add(target,'div','');add(f,'b','투자자별 수급');
+ drawInvestorFlow(f,current)
 }
-function drawColumn(col,title,raw,values,label,limits){
+function drawColumn(col,title,raw,values,label,limits,approximate){
   const isFlow=title==='투자자별 수급',diff=Object.values(values).some(v=>v.length===1);
   add(col,'b',title);add(col,'small',isFlow?'순매수 + / 순매도 − · 억 원':diff?'상승 − 하락 · 종목 수':'상승 / 하락 / 보합 · 종목 수');
   const stamp=raw.match(/\d+시 \d+분(?: \d+초)?/);
@@ -433,12 +523,12 @@ function drawColumn(col,title,raw,values,label,limits){
     const size=Math.abs(n)/max*(signed?50:100);
     if(signed)track.classList.add('signed');
     bar.style.cssText='background:'+ (sign>0?'#c43c41':sign<0?'#2860ac':'#8795a5')+';width:'+size+'%;left:'+(signed?(n<0?50-size:50):0)+'%';
-    const approx=isFlow&&raw.includes('약 '+Math.floor(Math.abs(n)/10000)+'조 '+(Math.abs(n)%10000).toLocaleString('ko-KR')+'억');
+    const approx=approximate?approximate[(market==='코스피'?0:3)+i]:isFlow&&raw.includes('약 '+Math.floor(Math.abs(n)/10000)+'조 '+(Math.abs(n)%10000).toLocaleString('ko-KR')+'억');
     add(line,'span',(approx?'약 ':'')+(signed&&n>0?'+':'')+n.toLocaleString('ko-KR'))
    })
   }
   if(!Object.keys(values).length)add(col,'small','공개 원문에서 수치를 확인할 수 없습니다.');
-  if(raw)fold(col,'원문 전체 보기',raw)
+  if(raw)fold(col,approximate&&!raw.includes('\n')?'집계 근거 보기':'원문 전체 보기',raw)
 }
 function narrativeTrends(lines){
  const found=new Map();
