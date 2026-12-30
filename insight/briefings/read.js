@@ -12,18 +12,23 @@ function openText(){
  text('title',current.title);$('pre').textContent=current.body;dialog.showModal();dialog.scrollTop=0
 }
 $('#close').onclick=()=>dialog.close();
+const archive=document.body.hasAttribute('data-archive');
+const calendarBase=new URL('../workspace/',url);
+function offset(d,n){const t=new Date(d+'T00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)}
+const calendarURL=d=>new URL('calendar.html?date='+encodeURIComponent(d),calendarBase).href;
+if(archive) $('.read').onclick=openText;
+else {
 $('#f87').setAttribute('role','button');$('#f87').tabIndex=0;
 $('#f87').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openText()}};
 document.querySelectorAll('.read,#f87').forEach(x=>x.onclick=openText);
-function offset(d,n){const t=new Date(d+'T00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)}
 for(const [key,n] of [['back',-1],['forward',1],['yesterday',-1],['today',0],['week',-7]]){
  $('#'+key).onclick=()=>location.hash=offset(['back','forward'].includes(key)?day.value||today():today(),n)
 }
 day.onchange=()=>{if(day.value)location.hash=day.value};
 $('#reload').onclick=()=>location.reload();
-const calendarBase=new URL('../workspace/',url);
-const calendarURL=d=>new URL('calendar.html?date='+encodeURIComponent(d),calendarBase).href;
 $('#calendar').onclick=()=>location.assign(calendarURL(day.value||today()));
+$('#pdf').onclick=()=>{openText();window.print()};
+}
 function showCalendar(d){
  const grid=$('.weekgrid');grid.replaceChildren();
  for(let i=0;i<7;i++){
@@ -32,7 +37,6 @@ function showCalendar(d){
  }
  QTYInsightEconomic.panel($('#economic'),d);
 }
-$('#pdf').onclick=()=>{openText();window.print()};
 function choose(c){filter=c;page=0;feed()}
 $('#filter').onchange=e=>choose(e.target.value);
 $('#prior').onclick=()=>{page--;feed()};$('#next').onclick=()=>{page++;feed()};
@@ -42,10 +46,25 @@ function feed(){
  $('#tabs').replaceChildren();$('#filter').replaceChildren();
  for(const c of new Set(['전체','장전','장중','섹터 모멘텀',...list.map(p=>p.category)])){
  const b=add($('#tabs'),'button',c);b.setAttribute('aria-pressed',c===filter);b.onclick=()=>choose(c);add($('#filter'),'option',c)}
+ if(!archive){
+ const link=add($('#tabs'),'a','전체 브리핑 ↗');
+ link.href=new URL('all.html',url).href;
+ link.style.cssText='padding:3px 6px;border:1px solid #d6dee6;border-radius:4px;color:#314355;font-size:12px;white-space:nowrap;background:#f8fafc';
+ $('#tabs').style.flexWrap='wrap';
+ }
  $('#filter').value=filter;
  const start=page*4,box=$('#list');box.replaceChildren();
+ if(archive){
+  current=visible[start];$('.read').disabled=!current;
+  const params=new URLSearchParams({filter,page:String(page+1)});
+  history.replaceState(null,'','?'+params)
+ }
+ let lastDay='';
  for(const p of visible.slice(start,start+4)){
- const a=add(box,'a','');a.href='#'+p.id;a.setAttribute('aria-current',p===current);
+ if(archive&&lastDay!==date(p)){
+  lastDay=date(p);const heading=add(box,'h3',lastDay);heading.className='muted';heading.style.marginTop='12px'
+ }
+ const a=add(box,'a','');a.href=(archive?'./index.html':'')+'#'+p.id;a.setAttribute('aria-current',p===current);
  const when=add(a,'span',time(p));add(when,'small',p.category);
  const info=add(a,'div','');add(info,'b',time(p)+' '+p.category+' · '+headline(p)).className='cut';
  add(info,'small',headline(p)).className='cut';add(a,'span','❯')
@@ -75,13 +94,20 @@ function render(){
  charts(parts);
  const prev=rows.filter(p=>date(p)<day.value);
  text('prevdate',prev.length?date(prev[0]):'');$('#prev').replaceChildren();
- for(const p of prev.slice(0,2)){const a=add($('#prev'),'a',p.category+' '+time(p));a.className='note';a.href='#'+p.id;add(a,'p',headline(p))}
+ for(const p of prev.slice(0,2)){const a=add($('#prev'),'a',p.category+' '+time(p));a.className='note';a.href=(archive?'./index.html':'')+'#'+p.id;add(a,'p',headline(p))}
  if(!prev.length)text('prev','이전 공개 브리핑이 없습니다.');
  filter='전체';page=Math.floor(list.indexOf(current)/4);feed();window.scrollTo(0,0)
 }
 fetch(url,{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{
  rows=data.filter(r=>types.includes(r.category)).sort((a,b)=>b.title.slice(0,16).localeCompare(a.title.slice(0,16)));
- onhashchange=render;render()
+ if(archive){
+  list=rows;msg.hidden=true;
+  const q=new URLSearchParams(location.search);
+  if(types.includes(q.get('filter')))filter=q.get('filter');
+  const count=list.filter(p=>filter==='전체'||filter===p.category).length;
+  const n=Number(q.get('page'));page=Number.isInteger(n)&&n>0&&n<=Math.ceil(count/4)?n-1:0;
+  feed()
+ }else{onhashchange=render;render()}
 }).catch(e=>{console.error(e);msg.hidden=false;msg.textContent='브리핑을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.'});
 
 /* Website-first display transport. QTY owns the API response; the website consumes only approved published projections.
