@@ -14,6 +14,7 @@ function showPost(post){
 }
 $('#close').onclick=()=>dialog.close();
 const archive=document.body.hasAttribute('data-archive');
+const pageSize=archive?20:4;
 const calendarBase=new URL('../workspace/',url);
 function offset(d,n){const t=new Date(d+'T00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)}
 const calendarURL=d=>new URL('calendar.html?date='+encodeURIComponent(d),calendarBase).href;
@@ -54,14 +55,14 @@ function feed(){
  $('#tabs').style.flexWrap='wrap';
  }
  $('#filter').value=filter;
- const start=page*4,box=$('#list');box.replaceChildren();
+ const start=page*pageSize,box=$('#list');box.replaceChildren();
  if(archive){
   current=visible[start];$('.read').disabled=!current;
   const params=new URLSearchParams({filter,page:String(page+1)});
   history.replaceState(null,'','?'+params)
  }
  let lastDay='';
- for(const p of visible.slice(start,start+4)){
+ for(const p of visible.slice(start,start+pageSize)){
  if(archive&&lastDay!==date(p)){
   lastDay=date(p);const heading=add(box,'h3',lastDay);heading.className='muted';heading.style.marginTop='12px'
  }
@@ -85,8 +86,8 @@ function feed(){
  add(info,'small',headline(p)).className='cut';add(a,'span','❯')
  }
  if(!visible.length)box.textContent='해당 회차가 없습니다.';
- $('#prior').disabled=!page;$('#next').disabled=start+4>=visible.length;
- text('page',visible.length?(start+1)+'–'+Math.min(start+4,visible.length)+' / '+visible.length+'건':'0건')
+ $('#prior').disabled=!page;$('#next').disabled=start+pageSize>=visible.length;
+ text('page',visible.length?(start+1)+'–'+Math.min(start+pageSize,visible.length)+' / '+visible.length+'건':'0건')
 }
 function render(keep=false){
  const q=location.hash.slice(1).replace(/^post=/,''),picked=rows.find(r=>r.id===q);
@@ -120,7 +121,7 @@ function render(keep=false){
  text('prevdate',prev.length?date(prev[0]):'');$('#prev').replaceChildren();
  for(const p of prev.slice(0,2)){const a=add($('#prev'),'a',p.category+' '+time(p));a.className='note';a.onclick=e=>{if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){e.preventDefault();showPost(p)}};a.href=(archive?'./index.html':'')+'#'+p.id;add(a,'p',headline(p))}
  if(!prev.length)text('prev','이전 공개 브리핑이 없습니다.');
- if(keep!==true){filter='전체';page=Math.floor(list.indexOf(current)/4)}feed();if(keep!==true)window.scrollTo(0,0)
+ if(keep!==true){filter='전체';page=Math.floor(list.indexOf(current)/pageSize)}feed();if(keep!==true)window.scrollTo(0,0)
 }
 fetch(url,{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{
  rows=data.filter(r=>types.includes(r.category)).sort((a,b)=>b.title.slice(0,16).localeCompare(a.title.slice(0,16)));
@@ -129,7 +130,7 @@ fetch(url,{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error();return r.json()}).
   const q=new URLSearchParams(location.search);
   if(types.includes(q.get('filter')))filter=q.get('filter');
   const count=list.filter(p=>filter==='전체'||filter===p.category).length;
-  const n=Number(q.get('page'));page=Number.isInteger(n)&&n>0&&n<=Math.ceil(count/4)?n-1:0;
+  const n=Number(q.get('page'));page=Number.isInteger(n)&&n>0&&n<=Math.ceil(count/pageSize)?n-1:0;
   feed()
  }else{onhashchange=render;render()}
 }).catch(e=>{console.error(e);msg.hidden=false;msg.textContent='브리핑을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.'});
