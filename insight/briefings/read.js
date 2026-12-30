@@ -8,8 +8,9 @@ function add(parent,tag,text){const el=document.createElement(tag);el.textConten
 let rows=[],current,filter='전체',page=0,list=[];
 const text=(k,v)=>$('#'+k).textContent=v;
 const dialog=$('dialog');
-function openText(){
- text('title',current.title);$('pre').textContent=current.body;dialog.showModal();dialog.scrollTop=0
+function openText(){showPost(current)}
+function showPost(post){
+ text('title',post.title);$('pre').textContent=post.body;dialog.showModal();dialog.scrollTop=0
 }
 $('#close').onclick=()=>dialog.close();
 const archive=document.body.hasAttribute('data-archive');
@@ -65,6 +66,20 @@ function feed(){
   lastDay=date(p);const heading=add(box,'h3',lastDay);heading.className='muted';heading.style.marginTop='12px'
  }
  const a=add(box,'a','');a.href=(archive?'./index.html':'')+'#'+p.id;a.setAttribute('aria-current',p===current);
+ a.onclick=e=>{
+  if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+  e.preventDefault();
+  const y=a.getBoundingClientRect().top;
+  if(archive){
+   current=p;for(const el of box.querySelectorAll('a'))el.setAttribute('aria-current',el===a)
+  }else{
+   history.replaceState(null,'','#'+p.id);
+   render(true);
+  }
+  const row=$('#list a[aria-current=true]');
+  if(row){row.focus({preventScroll:true});window.scrollBy(0,row.getBoundingClientRect().top-y)}
+  showPost(p)
+ };
  const when=add(a,'span',time(p));add(when,'small',p.category);
  const info=add(a,'div','');add(info,'b',time(p)+' '+p.category+' · '+headline(p)).className='cut';
  add(info,'small',headline(p)).className='cut';add(a,'span','❯')
@@ -73,7 +88,7 @@ function feed(){
  $('#prior').disabled=!page;$('#next').disabled=start+4>=visible.length;
  text('page',visible.length?(start+1)+'–'+Math.min(start+4,visible.length)+' / '+visible.length+'건':'0건')
 }
-function render(){
+function render(keep=false){
  const q=location.hash.slice(1).replace(/^post=/,''),picked=rows.find(r=>r.id===q);
  day.value=picked?date(picked):/^\d{4}-\d\d-\d\d$/.test(q)?q:rows.length?date(rows[0]):today();
  list=rows.filter(p=>date(p)===day.value);current=picked||list[0];
@@ -89,14 +104,23 @@ function render(){
  const sector=showTrends(parts);
  const excerpts=[parts[0],...(sector.length>=2?sector:parts.slice(1))];
  const fields=[current.category,'QTY 원문',time(current)+' KST','원문 보기',date(current)+' '+time(current)+' '+current.category+' · '+headline(current),'관찰 기록입니다. 매매 신호로 사용하지 않습니다.'];
- for(let i=0;i<3;i++)fields.push('본문 발췌 '+(i+1),excerpts[i]||'');
+ for(let i=0;i<3;i++){
+   const raw=(excerpts[i]||'').trim();
+   const split=raw.match(/^([^\n]{1,65}?)(?:\n+| — |  ·  )([\s\S]+)$/);
+   const sentence=raw.match(/^(.+?[.!?])\s+([\s\S]+)$/);
+   const match=split||sentence;
+   fields.push((match?match[1]:raw).replace(/^#+\s*/,'').trim(),match?match[2].trim():'');
+   const label=$('#f'+(90+i*2)).parentElement;
+   label.classList.remove('truncate');label.style.whiteSpace='normal';
+   label.parentElement.parentElement.hidden=!raw;
+ }
  fields.forEach((v,i)=>text('f'+(84+i),v));
  charts(parts);
  const prev=rows.filter(p=>date(p)<day.value);
  text('prevdate',prev.length?date(prev[0]):'');$('#prev').replaceChildren();
- for(const p of prev.slice(0,2)){const a=add($('#prev'),'a',p.category+' '+time(p));a.className='note';a.href=(archive?'./index.html':'')+'#'+p.id;add(a,'p',headline(p))}
+ for(const p of prev.slice(0,2)){const a=add($('#prev'),'a',p.category+' '+time(p));a.className='note';a.onclick=e=>{if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){e.preventDefault();showPost(p)}};a.href=(archive?'./index.html':'')+'#'+p.id;add(a,'p',headline(p))}
  if(!prev.length)text('prev','이전 공개 브리핑이 없습니다.');
- filter='전체';page=Math.floor(list.indexOf(current)/4);feed();window.scrollTo(0,0)
+ if(keep!==true){filter='전체';page=Math.floor(list.indexOf(current)/4)}feed();if(keep!==true)window.scrollTo(0,0)
 }
 fetch(url,{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{
  rows=data.filter(r=>types.includes(r.category)).sort((a,b)=>b.title.slice(0,16).localeCompare(a.title.slice(0,16)));
@@ -271,6 +295,11 @@ window.QTYInsightEconomic=Object.freeze({project,panel});
 
 ;
 function fold(parent,label,body){
+ if(parent.id==='sectors'||parent.id==='stocks'){
+  const b=add(parent,'button',label);b.type='button';b.setAttribute('aria-haspopup','dialog');
+  b.onclick=()=>showPost({title:label,body});return b
+ }
+
  const d=add(parent,'details','');add(d,'summary',label);add(d,'p',body);return d
 }
 const number=s=>Number(s.replaceAll(',',''));
@@ -285,14 +314,21 @@ function breadth(s){
  }
  const diff=s.match(/코스피는 오른 종목이 내린 종목보다 ([\d,]+)개 많지만 코스닥은 내린 종목이 ([\d,]+)개 더 많/);
  if(diff){data.코스피=[number(diff[1])];data.코스닥=[-number(diff[2])]}
+ for(const seg of s.split(/(?=코스피|코스닥)/)){
+  const k=seg.slice(0,3);if(!['코스피','코스닥'].includes(k)||data[k])continue;
+  const m=seg.match(/상승 ([\d,]+)개, 하락 ([\d,]+)개, 보합 ([\d,]+)개/)||seg.match(/([\d,]+)개가 오르고 ([\d,]+)개가 내렸습니다\. ([\d,]+)개는 보합/);
+  if(m)data[k]=m.slice(1).map(number)
+ }
  return data
 }
 function cash(s){
  const data={};
+ s=s.replace(/(외국인|기관|개인)(?:과|와)\s*(외국인|기관|개인)(?:은|는|이|가)?\s*각각\s*([\d,.]+억\s*원)(?:과|와|,)\s*([\d,.]+억\s*원)/g,'$1 $3, $2 $4')
+ .replace(/(외국인|기관|개인)(?:은|는|이|가)?\s*(?:약\s*)?(\d+)조\s*([\d,]+)억\s*원/g,(_,k,a,b)=>k+' '+(number(a)*10000+number(b))+'억 원');
  for(const segment of s.split(/(?=코스피|코스닥)/)){
  const market=segment.slice(0,3);if(!['코스피','코스닥'].includes(market)||data[market])continue;
  const group={},pending=[];
- for(const x of segment.split(/\.\s|직전|프로그램/)[0].matchAll(/(기관|외국인|개인)(?:은|는|이|가)?\s*([+-]?[\d,]+(?:\.\d+)?)억\s*원|순매(수|도)/g)){
+ for(const x of segment.split(/직전|프로그램/)[0].matchAll(/(기관|외국인|개인)(?:은|는|이|가)?\s*([+-]?[\d,]+(?:\.\d+)?)억\s*원|순매(수|도)/g)){
   if(x[1]){
     if(/^[+-]/.test(x[2]))group[x[1]]=number(x[2]);
     else pending.push([x[1],number(x[2])])
@@ -314,7 +350,7 @@ function charts(parts){
   for(const market of ['코스피','코스닥']){
    const v=values[market];if(!v)continue;
    const card=add(col,'div','');card.className='mini';card.dataset.market=market;card.dataset.values=v.join(',');
-   add(card,'strong',market);
+   add(card,'strong',market+(!isFlow&&raw.includes('상한가')&&market==='코스닥'?(raw.includes('포함해')?' · 상한가 포함':raw.includes('별도')?' · 상한가 별도':''):''));
    const labels=isFlow?['외국인','기관','개인']:diff?['차이']:['상승','하락','보합'];
    const max=Math.max(1,...v.map(Math.abs));
    v.forEach((n,i)=>{
@@ -324,7 +360,8 @@ function charts(parts){
     const size=Math.abs(n)/max*(signed?50:100);
     if(signed)track.classList.add('signed');
     bar.style.cssText='background:'+ (sign>0?'#c43c41':sign<0?'#2860ac':'#8795a5')+';width:'+size+'%;left:'+(signed?(n<0?50-size:50):0)+'%';
-    add(line,'span',(signed&&n>0?'+':'')+n.toLocaleString('ko-KR'))
+    const approx=isFlow&&raw.includes('약 '+Math.floor(Math.abs(n)/10000)+'조 '+(Math.abs(n)%10000).toLocaleString('ko-KR')+'억');
+    add(line,'span',(approx?'약 ':'')+(signed&&n>0?'+':'')+n.toLocaleString('ko-KR'))
    })
   }
   if(!Object.keys(values).length)add(col,'small','공개 원문에서 수치를 확인할 수 없습니다.');
@@ -350,22 +387,21 @@ function showTrends(parts){
  const names=new Set((current.body.match(/(?:^|\n)관찰 대상 종목\n([^\n]+)/)?.[1]||'').split('#').map(x=>x.trim()).filter(Boolean));
  const sentences=lines.filter(x=>!x.startsWith('http')).flatMap(x=>x.split(/(?<=다\.)\s+/));
  const chips=add(stocks,'div','');chips.className='chips';
- const out=add(stocks,'div','');out.className='stockText';
+
  const matches=(s,name)=>s.includes(name)&&![...names].some(other=>other!==name&&other.includes(name)&&s.split(other).join('').indexOf(name)<0);
  function insert(name){
   const facts=groups.flatMap(x=>x[1].split(/,\s+/)).filter(x=>x.startsWith(name+' '));
   const notes=sentences.filter(x=>!groups.some(g=>x.startsWith(g[0]+' '))&&matches(x,name));
-  const button=add(chips,'button',name);button.type='button';
+  const button=add(chips,'button',name);button.type='button';button.setAttribute('aria-haspopup','dialog');
   button.onclick=()=>{
    for(const el of chips.children)el.setAttribute('aria-pressed',String(el===button));
-   out.replaceChildren();add(out,'b',name);
-   const entries=new Set([...facts,...notes]);if(!entries.size)add(out,'p','관찰 목록에만 기재된 종목입니다.');
-   for(const fact of entries)add(out,'p',fact)
+   const entries=new Set([...facts,...notes]);
+   showPost({title:name,body:entries.size?[...entries].join('\n\n'):'관찰 목록에만 기재된 종목입니다.'})
   }
  }
  for(const name of names)insert(name);
  verifiedDetails(current,parts,box,chips,names,insert);
- if(names.size)chips.firstChild.click();else for(const [name,body] of groups)fold(stocks,name,body);
+ if(!names.size)for(const [name,body] of groups)fold(stocks,name,body);
  return groups.map(g=>g.join(' — '))
 }
 let referenceLoad;
@@ -376,7 +412,7 @@ async function verifiedDetails(post,parts,box,chips,names,insert){
   if(!ref||ref.title!==post.title||!Array.isArray(ref.sectors)||!Array.isArray(ref.stocks))return;
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(post.body));
   if(Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('')!==ref.sha256||!chips.isConnected)return;
-  const used=new Set([...box.querySelectorAll('summary')].map(x=>x.textContent));
+  const used=new Set([...box.querySelectorAll('button')].map(x=>x.textContent));
   for(const [pos,labels] of ref.sectors){
    if(!Number.isInteger(pos)||!parts[pos]||!Array.isArray(labels)||!labels.length||!labels.every(n=>typeof n==='string'&&n&&parts[pos].includes(n)))continue;
    const title=labels.join(' · ');if(!used.has(title)){box.querySelector('small')?.remove();fold(box,title,parts[pos]);used.add(title)}
@@ -385,6 +421,6 @@ async function verifiedDetails(post,parts,box,chips,names,insert){
    if(!/^[0-9A-Z]{6}$/.test(code)||typeof name!=='string'||!name||!post.body.includes(name)||names.has(name))continue;
    names.add(name);insert(name)
   }
-  if(!chips.querySelector('[aria-pressed=true]'))chips.firstChild?.click()
+
  }catch{/* The approved post remains readable without a reference file. */}
 }

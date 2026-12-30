@@ -1462,8 +1462,20 @@ dialog .row{position:sticky;top:-18px;background:white;padding:10px 0}
 #flow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}#flow small{display:block;font-size:11px}#flow summary{font-size:12px}.mini{margin-top:7px;padding:6px;border:1px solid #e5e7eb;border-radius:5px;font-size:12px;background:#fff}.barline{display:grid;grid-template-columns:38px 1fr 58px;align-items:center;gap:2px;font-variant-numeric:tabular-nums;font-size:11px}.barline span:last-child{text-align:right}.track{position:relative;height:7px;background:#f1f5f9}.track i{position:absolute;height:100%}.signed:after{content:'';position:absolute;left:50%;height:100%;border-left:1px solid #aaa}
 #hero .grid p,details p,.stockText p{white-space:pre-line;overflow-wrap:anywhere;word-break:normal;max-height:none;display:block;overflow:visible}.chips{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0}.chips button[aria-pressed=true]{color:#962c32;border-color:#d29292;background:#fff4f4}.stockText{padding:9px;background:#f8fafc;font-size:13px}.stockText p{margin-top:6px}
 @media(max-width:640px){#flow{grid-template-columns:1fr}}
+#sectors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));gap:2px 6px;margin-top:7px!important}
+#sectors details[open],#sectors details:first-child:has(+details) {grid-column:1/-1}
+#sectors summary{line-height:1.45;padding:1px 0}
+#sectors details[open] summary{color:#a9303a}
+#sectors details p{line-height:1.6;margin:4px 0}
+#stocks .chips{gap:3px;margin:7px 0}
+#stocks .chips button{padding:2px 5px;line-height:1.4}
+#stocks .stockText{padding:7px}
+#board aside section{padding:10px 12px;margin-bottom:9px}
+#board aside .stockText p{margin-top:3px}
+@media(max-width:640px){#stocks .chips button{padding:5px}}
+#sectors button{background:white;border:0;font:600 14px/1.45 system-ui,sans-serif;text-align:left;padding:1px 0}#sectors button:before{content:'▸ ';color:#526176}#sectors button:first-child{grid-column:1/-1}#sectors button:hover{background:#fff5f5;color:#a9303a}
 </style><script defer src="./read.js"></script></head><body>
-<header><b>QTY <span>Insight</span></b><a href="../about.html">사업부 소개 ↗</a></header><nav><strong>시장 브리핑</strong></nav>
+<header><img alt="QTY Insight" src="../insight.svg" width="50" height="36" style="display:block;object-fit:contain;width:50px;height:36px"><a href="../about.html">사업부 소개 ↗</a></header><nav><strong>시장 브리핑</strong></nav>
 <main><div class="bar"><div><button id="back" aria-label="전날">❮</button><input id="day" aria-label="브리핑 날짜" type="date"><button id="forward" aria-label="다음 날">❯</button><button id="yesterday">어제</button><button id="today">오늘</button><button id="week">1주일 전</button><button id="calendar">▣ 증시 캘린더</button></div><div><button id="pdf">⤓ PDF 리포트</button><button id="reload">⟳ 새로고침</button></div></div>
 <div id="slots"></div><p id="msg" role="status">브리핑을 불러오는 중입니다.</p>
 <div id="board" hidden><div><div id="hero"><div class="relative overflow-hidden bg-white border border-slate-200 rounded-xl p-4  flex flex-col gap-space-md">
