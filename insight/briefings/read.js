@@ -339,19 +339,91 @@ function cash(s){
  }
  return data
 }
+// Market breadth uses the briefing's own approved KST observations, independent of the index candles.
+function validBreadth(p,m){
+ const stamp=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\dT[0-2]\d:[0-5]\d:[0-5]\d$/.test(s)&&
+   Number.isFinite(Date.parse(s+'Z'))&&new Date(s+'Z').toISOString().slice(0,19)===s;
+ const counts=a=>Array.isArray(a)&&a.length===3&&a.every(n=>Number.isSafeInteger(n)&&n>=0)&&a.some(n=>n>0);
+ const day=date(p),cut=day+'T'+time(p)+':59';
+ if(!m||!counts(m.kospi)||!counts(m.kosdaq)||!stamp(m.checked)||m.checked>cut||
+    (m.asof!==null&&(!stamp(m.asof)||m.asof>m.checked))||
+    !Array.isArray(m.limits)||m.limits.length!==2||!m.limits.every(x=>['','별도','포함'].includes(x))||
+    typeof m.source!=='string'||!m.source.trim()||m.source.length>40)return false;
+ if(m.phase==='close'){
+  if(!m.asof||m.asof.slice(11)!==(m.sessionClose||'15:30:00')||
+     (m.sessionClose!==undefined&&m.sessionClose!=='16:30:00'))return false;
+  if(m.asof.slice(0,10)<day)return p.category==='장전'||m.closedDay===true;
+  return p.category==='장마감'||p.category==='야간';
+ }
+ return m.phase==='intraday'&&['장중','섹터 모멘텀'].includes(p.category)&&
+  [m.asof||m.checked,m.checked].every(s=>s.slice(0,10)===day&&s.slice(11)>='09:00:00')&&
+  (m.asof||m.checked).slice(11)<'15:30:00'
+}
+async function domesticBreadth(post){
+ const refs=await references();
+ const prior=rows.filter(p=>date(p)===date(post)&&time(p)<=time(post));
+ const closing=prior.filter(p=>p.category==='장마감');
+ // A verified regular-session close takes precedence over any later overseas bulletin.
+ const after=post.category==='야간'||post.category==='장마감';
+ const candidates=after?[...closing,post]:[post];
+ if(post.category!=='장전')candidates.push(...prior.filter(p=>time(p)<time(post)&&['장중','섹터 모멘텀'].includes(p.category)));
+ const options=[];
+ for(const p of new Set(candidates)){
+  const ref=refs[p.id],m=ref?.marketBreadth;
+  if(!validBreadth(p,m))continue;
+  if(m.asof?.slice(0,10)<date(post)&&prior.some(x=>refs[x.id]?.marketBreadth?.phase==='intraday'))continue;
+  if(!(await matchesPost(p,ref)))continue;
+  if(m.phase==='close')return {p,m};
+  options.push({p,m})
+ }
+ // Before the next opening, preserve the last published domestic close with its trading date.
+ if(post.category==='장전'){
+  for(const p of rows){
+   if(date(p)>=date(post)||p.category!=='장마감')continue;
+   const ref=refs[p.id],m=ref?.marketBreadth;
+   if(validBreadth(p,m)&&m.phase==='close'&&await matchesPost(p,ref))return {p,m}
+  }
+ }
+ if(options.length)return options.sort((a,b)=>(b.m.asof||b.m.checked).localeCompare(a.m.asof||a.m.checked))[0];
+ // Only older archived issues used prose for this chart.
+ if(refs[post.id]&&!rows.some(p=>date(p)<=date(post)&&refs[p.id]?.marketBreadth)&&
+    rows.some(p=>date(p)>date(post)&&refs[p.id]?.marketBreadth)&&await matchesPost(post,refs[post.id]))return {p:post,legacy:true};
+}
+async function drawBreadth(col,post){
+ let info;
+ try{info=await domesticBreadth(post)}catch{}
+ if(!col.isConnected||current!==post)return;
+ col.replaceChildren();
+ const {p,m,legacy}=info||{};
+ const raw=p?.body.split(/\n\s*\n/).find(x=>/^지수와 등락 종목 수\n/.test(x.trim()))?.trim().slice('지수와 등락 종목 수\n'.length)||'';
+ if(!m){
+  if(legacy)return drawColumn(col,'시장 너비',raw,breadth(raw));
+  add(col,'b','시장 너비');add(col,'small','국내 등락 종목 수 미확인');return
+ }
+ const closed=m.phase==='close',d=(m.asof||m.checked).slice(5,10).replace('-','.');
+ let label=closed?d+' '+m.asof.slice(11,16)+' 마감':m.asof?m.asof.slice(11)+' 기준':m.checked.slice(11,16)+' 확인 · 집계 시각 미표시';
+ if(!closed&&p!==post)label+=['장마감','야간'].includes(post.category)?' · 마감 미확인':' · 직전 자료';
+ const detail=m.source+' · '+label+(raw&&p.category!=='야간'&&p.category!=='장전'&&!m.closedDay?'\n\n'+raw:'');
+ col.dataset.sourcePost=p.id;
+ drawColumn(col,'시장 너비',detail,{코스피:m.kospi,코스닥:m.kosdaq},label,m.limits)
+}
 function charts(parts){
  const target=$('#flow');target.replaceChildren();
- const index=parts.find(x=>/^지수와 등락 종목 수\n/.test(x))?.split('\n').slice(1).join('\n')||'';
+ const col=add(target,'div','');add(col,'b','시장 너비');
+ drawBreadth(col,current);
  const flow=parts.find(x=>/^수급\n/.test(x))?.slice(3)||'';
- for(const [title,raw,values] of [['시장 너비',index,breadth(index)],['투자자별 수급',flow,cash(flow)]]){
-  const col=add(target,'div','');const isFlow=title==='투자자별 수급',diff=Object.values(values).some(v=>v.length===1);
+ drawColumn(add(target,'div',''),'투자자별 수급',flow,cash(flow))
+}
+function drawColumn(col,title,raw,values,label,limits){
+  const isFlow=title==='투자자별 수급',diff=Object.values(values).some(v=>v.length===1);
   add(col,'b',title);add(col,'small',isFlow?'순매수 + / 순매도 − · 억 원':diff?'상승 − 하락 · 종목 수':'상승 / 하락 / 보합 · 종목 수');
   const stamp=raw.match(/\d+시 \d+분(?: \d+초)?/);
-  add(col,'small',current.category==='장전'&&raw.includes('어제')?'전 거래일':!isFlow&&raw.includes('네이버 화면')?'네이버 · 시각 미확인':(stamp?.[0]||'시각 미확인')+(raw.includes('잠정')?' 잠정':''));
+  add(col,'small',label||(current.category==='장전'&&raw.includes('어제')?'전 거래일':!isFlow&&raw.includes('네이버 화면')?'네이버 · 시각 미확인':(stamp?.[0]||'시각 미확인')+(raw.includes('잠정')?' 잠정':'')));
   for(const market of ['코스피','코스닥']){
    const v=values[market];if(!v)continue;
    const card=add(col,'div','');card.className='mini';card.dataset.market=market;card.dataset.values=v.join(',');
-   add(card,'strong',market+(!isFlow&&raw.includes('상한가')&&market==='코스닥'?(raw.includes('포함해')?' · 상한가 포함':raw.includes('별도')?' · 상한가 별도':''):''));
+   const limit=limits?.[market==='코스피'?0:1];
+   add(card,'strong',market+(limits?(limit?' · 상한가 '+limit:''):!isFlow&&raw.includes('상한가')&&market==='코스닥'?(raw.includes('포함해')?' · 상한가 포함':raw.includes('별도')?' · 상한가 별도':''):''));
    const labels=isFlow?['외국인','기관','개인']:diff?['차이']:['상승','하락','보합'];
    const max=Math.max(1,...v.map(Math.abs));
    v.forEach((n,i)=>{
@@ -367,7 +439,6 @@ function charts(parts){
   }
   if(!Object.keys(values).length)add(col,'small','공개 원문에서 수치를 확인할 수 없습니다.');
   if(raw)fold(col,'원문 전체 보기',raw)
- }
 }
 function narrativeTrends(lines){
  const found=new Map();
@@ -423,13 +494,18 @@ function showTrends(parts){
  return groups.map(g=>g.join(' — '))
 }
 let referenceLoad;
+function references(){
+ return referenceLoad??=fetch(new URL('briefing-references.json',calendarBase),{cache:'no-cache'}).then(r=>r.ok?r.json():{});
+}
+async function matchesPost(post,ref){
+ if(!ref||ref.title!==post.title)return false;
+ const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(post.body));
+ return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('')===ref.sha256
+}
 async function verifiedDetails(post,parts,box,chips,names,insert){
  try{
-  referenceLoad??=fetch(new URL('briefing-references.json',calendarBase),{cache:'no-cache'}).then(r=>r.ok?r.json():{});
-  const ref=(await referenceLoad)[post.id];
-  if(!ref||ref.title!==post.title||!Array.isArray(ref.sectors)||!Array.isArray(ref.stocks))return;
-  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(post.body));
-  if(Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('')!==ref.sha256||!chips.isConnected)return;
+  const ref=(await references())[post.id];
+  if(!Array.isArray(ref?.sectors)||!Array.isArray(ref?.stocks)||!(await matchesPost(post,ref))||!chips.isConnected)return;
   const used=new Set([...box.querySelectorAll('button')].map(x=>x.textContent));
   for(const [pos,labels] of ref.sectors){
    if(!Number.isInteger(pos)||!parts[pos]||!Array.isArray(labels)||!labels.length||!labels.every(n=>typeof n==='string'&&n&&parts[pos].includes(n)))continue;
