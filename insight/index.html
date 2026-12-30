@@ -1547,19 +1547,20 @@ dialog .row{position:sticky;top:-18px;background:white;padding:10px 0}
   'use strict';
   const pair = document.getElementById('qty-index-pair');
   const day = document.getElementById('day');
-  const feed = new URL('./workspace/index-minutes.json', document.baseURI);
   const names = {KOSPI:'코스피',KOSDAQ:'코스닥'};
   const fmt = new Intl.NumberFormat('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2});
-  let snapshot,timer,busy=false,failed=false,version=0;
-  const stamp=(date,time)=>Date.parse(date+'T'+time+':00+09:00');
-  function valid(m){
-    if(!m||!/^\d{4}-\d\d-\d\d$/.test(m.day)||!/^\d\d:[0-5]\d$/.test(m.asof)||
-       !/^\d\d:[0-5]\d$/.test(m.open)||!m.frames?.[m.asof]||
-       !(stamp(m.day,m.asof)<=Date.now())||m.asof<m.open)return false;
-    return Object.entries(m.frames).every(([t,vs])=>/^\d\d:[0-5]\d$/.test(t)&&t<=m.asof&&t>=m.open&&
-      Array.isArray(vs)&&vs.length===2&&vs.every((s,i)=>s?.symbol===['KOSPI','KOSDAQ'][i]&&
+
+  let version=0;
+  function valid(m,post){
+    if(!m || m.id!==post.id || m.day!==post.id.slice(0,10) || m.day!==day.value ||
+       !post.title.startsWith(m.day+' ') || m.cutoff!==post.title.slice(11,16) ||
+       ![m.open,m.asof,m.cutoff].every(t=>/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(t)) ||
+       m.open>m.asof || m.asof>m.cutoff || typeof m.lag!=='boolean')return false;
+    if(['장마감','야간'].includes(post.category)&&m.asof!=='15:30')return false;
+    return Array.isArray(m.pair)&&m.pair.length===2 && m.pair.every((s,i)=>
+      s?.symbol===['KOSPI','KOSDAQ'][i] &&
       [s.last,s.low,s.high,s.change].every(Number.isFinite)&&s.low>0&&s.low<=s.last&&s.last<=s.high&&s.last>s.change&&
-      typeof s.png==='string'&&s.png.startsWith('iVBORw0KGgo')&&s.png.length<150000));
+      typeof s.png==='string'&&s.png.startsWith('iVBORw0KGgo')&&s.png.length<150000);
   }
   function card(s,m,t,lag){
     const box=document.createElement('article');
@@ -1590,47 +1591,32 @@ dialog .row{position:sticky;top:-18px;background:white;padding:10px 0}
     row(['small',m.open],['small','저 '+fmt.format(s.low)+'  ·  고 '+fmt.format(s.high)],['small',t]);
     return box;
   }
-  function hide(){pair.hidden=true;pair.replaceChildren();delete pair.dataset.key;}
-  async function show(){
-    const n=++version,m=snapshot;
-    if(!m||day.value!==m.day||typeof current==='undefined'||!current)return hide();
-    const latest=current.id===rows[0]?.id;
-    const t=latest||['장마감','야간'].includes(current.category)?m.asof:m.archive?.[current.id];
-    if(!t||!m.frames[t]||(!latest&&current.category==='장전'))return hide();
-    const lag=latest&&t!=='15:30'&&(failed||Date.now()>=stamp(m.day,t)+(t==='15:20'?10:1)*60000);
-    const key=[m.day,t,lag].join('/');
-    if(pair.dataset.key!==key)hide();
-    const cards=m.frames[t].map(s=>card(s,m,t,lag));
+
+  // Reuse the reference request and selected post from the existing briefing reader.
+  async function syncWithBriefing(){
+    const generation=++version;
+    pair.hidden=true;
+    pair.replaceChildren();
+    delete pair.dataset.post;
     try{
+      if(typeof current==='undefined'||!current||current.category==='장전'||!referenceLoad)return;
+      const post=current;
+      const ref=(await referenceLoad)?.[post.id];
+      if(generation!==version||current!==post||ref?.title!==post.title||!valid(ref.indexMinutes,post))return;
+      const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(post.body));
+      if(Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')!==ref.sha256)return;
+      const m=ref.indexMinutes;
+      const cards=m.pair.map(s=>card(s,m,m.asof,m.lag));
       await Promise.all(cards.map(c=>c.querySelector('img').decode()));
-      if(n!==version)return;
+      if(generation!==version||current!==post||day.value!==m.day)return;
       pair.replaceChildren(...cards);
-      pair.dataset.key=key;pair.hidden=false;
-    }catch{if(n===version)hide();}
+      pair.dataset.post=post.id;
+      pair.hidden=false;
+    }catch{/* An incomplete reference cannot replace an approved pair. */}
   }
-  async function refresh(){
-    if(busy||document.hidden)return;
-    busy=true;
-    const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),12000);
-    try{
-      const r=await fetch(feed,{cache:'no-store',credentials:'omit',redirect:'error',signal:ctrl.signal});
-      if([401,403,404,410].includes(r.status)){snapshot=undefined;return;}
-      if(!r.ok)throw Error();
-      const next=await r.json();
-      if(!valid(next)||(snapshot&&next.day+next.asof<snapshot.day+snapshot.asof))throw Error();
-      snapshot=next;failed=false;
-    }catch{failed=true;}
-    finally{
-      clearTimeout(timeout);busy=false;
-      show();
-      clearTimeout(timer);
-      if(!document.hidden)timer=setTimeout(refresh,60000);
-    }
-  }
-  new MutationObserver(show).observe(document.getElementById('flow'),{childList:true});
-  document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)refresh();});
-  window.addEventListener('pageshow',e=>{if(e.persisted)refresh();});
-  document.addEventListener('DOMContentLoaded',refresh,{once:true});
+  const slots=document.getElementById('slots');
+  new MutationObserver(syncWithBriefing).observe(slots,{childList:true});
+  if(slots.childElementCount)syncWithBriefing();
 })();
 </script>
 </body></html>
