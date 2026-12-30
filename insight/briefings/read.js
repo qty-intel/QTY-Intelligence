@@ -368,6 +368,22 @@ function charts(parts){
   if(raw)fold(col,'원문 전체 보기',raw)
  }
 }
+function narrativeTrends(lines){
+ const found=new Map();
+ let active=false;
+ for(const line of lines){
+  if(line==='현재 진행 중인 테마'||line==='최근 관심이 잦아든 분야'){active=true;continue}
+  if(/^(장전|장중).*관찰 종목|^(함께 봐야 할 변수|시장 전망|주요 출처)$/.test(line))break;
+  if(!active)continue;
+  let key='';
+  for(const sentence of line.split(/(?<=다\.)\s+/)){
+   const m=sentence.match(/^(이차전지|바이오|로봇|AI 사이버보안|반도체 장비)(?:주)?(?:에서는|에서|은|는|이|가|\s+일부)/);
+   if(m)key=m[1];
+   if(key)found.set(key,[...(found.get(key)||[]),sentence]);
+  }
+ }
+ return found;
+}
 function showTrends(parts){
  const box=$('#sectors'),stocks=$('#stocks');box.replaceChildren();stocks.replaceChildren();
  const publicBody=current.body.split(/\n주요 출처\n/)[0];
@@ -383,6 +399,7 @@ function showTrends(parts){
  }
  if(themes.length)fold(box,'업종별 흐름 · 테마 동향',themes.join('\n\n'));
  for(const [name,body] of groups)fold(box,name,body);
+ if(!groups.length)for(const [name,items] of narrativeTrends(themes))fold(box,name,items.join(' '));
  if(!box.children.length)add(box,'small','공개 원문에 구분된 업종별 문단이 없습니다.');
  const names=new Set((current.body.match(/(?:^|\n)관찰 대상 종목\n([^\n]+)/)?.[1]||'').split('#').map(x=>x.trim()).filter(Boolean));
  const sentences=lines.filter(x=>!x.startsWith('http')).flatMap(x=>x.split(/(?<=다\.)\s+/));
