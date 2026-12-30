@@ -1474,7 +1474,20 @@ dialog .row{position:sticky;top:-18px;background:white;padding:10px 0}
 #board aside .stockText p{margin-top:3px}
 @media(max-width:640px){#stocks .chips button{padding:5px}}
 #sectors button{background:white;border:0;font:600 14px/1.45 system-ui,sans-serif;text-align:left;padding:1px 0}#sectors button:before{content:'▸ ';color:#526176}#sectors button:first-child{grid-column:1/-1}#sectors button:hover{background:#fff5f5;color:#a9303a}
-</style><script defer src="./briefings/read.js?v=380011d0"></script></head><body>
+</style><script defer src="./briefings/read.js?v=380011d0"></script><style>
+#qty-index-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:14px;font-variant-numeric:tabular-nums}
+#qty-index-pair[hidden]{display:none}
+#qty-index-pair article{min-width:0;padding:11px 12px 8px;border:1px solid #dde5ec;border-radius:9px;background:#fff}
+#qty-index-pair .qi-row{display:flex;align-items:baseline;justify-content:space-between;gap:3px 6px;flex-wrap:wrap}
+#qty-index-pair b{color:#162438;font-size:15px}
+#qty-index-pair strong{font-size:21px;letter-spacing:-.5px;line-height:1.4}
+#qty-index-pair small{font-size:11px;color:#54677c}
+#qty-index-pair .qi-lag{color:#894714}
+#qty-index-pair .qi-price{font-size:12px;font-weight:650;margin:3px 0}
+#qty-index-pair img{display:block;width:100%;height:clamp(102px,10vw,124px);margin:3px 0;background:#f8fafc;border-radius:5px}
+@media(max-width:640px),(min-width:801px) and (max-width:979px){#qty-index-pair{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head><body>
 <header><img alt="QTY Insight" src="./insight.svg" width="50" height="36" style="display:block;object-fit:contain;width:50px;height:36px"><a href="./about.html">사업부 소개 ↗</a></header><nav><strong>시장 브리핑</strong></nav>
 <main><div class="bar"><div><button id="back" aria-label="전날">❮</button><input id="day" aria-label="브리핑 날짜" type="date"><button id="forward" aria-label="다음 날">❯</button><button id="yesterday">어제</button><button id="today">오늘</button><button id="week">1주일 전</button><button id="calendar">▣ 증시 캘린더</button></div><div><button id="pdf">⤓ PDF 리포트</button><button id="reload">⟳ 새로고침</button></div></div>
 <div id="slots"></div><p id="msg" role="status">브리핑을 불러오는 중입니다.</p>
@@ -1522,10 +1535,102 @@ dialog .row{position:sticky;top:-18px;background:white;padding:10px 0}
 </div>
 <p class="font-body-xs text-body-xs text-slate-600 leading-relaxed"><span id="f95"></span></p>
 </div>
-</div><div><div id="flow"></div></div></div></div>
+</div><div><div id="qty-index-pair" role="group" aria-label="코스피와 코스닥 1분봉" hidden></div>
+<div id="flow"></div></div></div></div>
 <section><div class="row"><h2><span style="color:#ea3140">◉</span> 회차별 브리핑 <small id="count"></small></h2><div class="filters" id="tabs"></div></div><div id="list"></div><div class="pager"><select id="filter" aria-label="회차 종류"></select><button id="prior">이전</button><span id="page"></span><button id="next">다음</button><button class="link read">선택 회차 원문</button></div></section>
 <section><div class="row"><h2>▤ 이전 브리핑</h2><small id="prevdate"></small></div><div id="prev"></div></section></div>
 <aside><section><h2><span style="color:#008862">▦</span> 업종 · 테마 동향</h2><div id="sectors" style="margin-top:12px"></div></section>
 <section><div class="row"><h2><span style="color:#ea3140">↗</span> 종목 동향</h2><button class="read">원문 보기 ❯</button></div><div id="stocks"></div></section>
 <section><h2><span style="color:#ea3140">▣</span> 주요 경제지표 일정</h2><div id="economic"><div class="weekgrid"></div></div></section></aside></div></main>
-<dialog><div class="row"><h2 id="title"></h2><button id="close">닫기</button></div><pre></pre></dialog></body></html>
+<dialog><div class="row"><h2 id="title"></h2><button id="close">닫기</button></div><pre></pre></dialog><script>
+(() => {
+  'use strict';
+  const pair = document.getElementById('qty-index-pair');
+  const day = document.getElementById('day');
+  const feed = new URL('./workspace/index-minutes.json', document.baseURI);
+  const names = {KOSPI:'코스피',KOSDAQ:'코스닥'};
+  const fmt = new Intl.NumberFormat('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  let snapshot,timer,busy=false,failed=false,version=0;
+  const stamp=(date,time)=>Date.parse(date+'T'+time+':00+09:00');
+  function valid(m){
+    if(!m||!/^\d{4}-\d\d-\d\d$/.test(m.day)||!/^\d\d:[0-5]\d$/.test(m.asof)||
+       !/^\d\d:[0-5]\d$/.test(m.open)||!m.frames?.[m.asof]||
+       !(stamp(m.day,m.asof)<=Date.now())||m.asof<m.open)return false;
+    return Object.entries(m.frames).every(([t,vs])=>/^\d\d:[0-5]\d$/.test(t)&&t<=m.asof&&t>=m.open&&
+      Array.isArray(vs)&&vs.length===2&&vs.every((s,i)=>s?.symbol===['KOSPI','KOSDAQ'][i]&&
+      [s.last,s.low,s.high,s.change].every(Number.isFinite)&&s.low>0&&s.low<=s.last&&s.last<=s.high&&s.last>s.change&&
+      typeof s.png==='string'&&s.png.startsWith('iVBORw0KGgo')&&s.png.length<150000));
+  }
+  function card(s,m,t,lag){
+    const box=document.createElement('article');
+    box.dataset.symbol=s.symbol;
+    box.dataset.asof=t;
+    const row=(a,b,c)=>{
+      const div=document.createElement('div');
+      div.className='qi-row';
+      for(const [tag,txt,cls] of [a,b,c].filter(Boolean)){
+        const el=document.createElement(tag);
+        el.textContent=txt;
+        if(cls)el.className=cls;
+        div.append(el);
+      }
+      box.append(div);
+      return div;
+    };
+    const label=m.day.slice(5).replace('-','.')+' '+t+(lag?' 지연':t==='15:30'?' 마감':' 기준');
+    row(['b',names[s.symbol]+' · 1분봉'],['small',label,lag?'qi-lag':'']);
+    const d=s.change,sign=d>0?'+':'';
+    const price=row(['strong',fmt.format(s.last)],['span',sign+fmt.format(d)+' ('+sign+(100*d/(s.last-d)).toFixed(2)+'%)']);
+    price.classList.add('qi-price');
+    price.style.color=d>0?'#c83543':d<0?'#2462b5':'#637788';
+    const img=document.createElement('img');
+    img.alt=names[s.symbol]+' '+m.open+'부터 '+t+'까지 1분봉';
+    img.src='data:image/png;base64,'+s.png;
+    box.append(img);
+    row(['small',m.open],['small','저 '+fmt.format(s.low)+'  ·  고 '+fmt.format(s.high)],['small',t]);
+    return box;
+  }
+  function hide(){pair.hidden=true;pair.replaceChildren();delete pair.dataset.key;}
+  async function show(){
+    const n=++version,m=snapshot;
+    if(!m||day.value!==m.day||typeof current==='undefined'||!current)return hide();
+    const latest=current.id===rows[0]?.id;
+    const t=latest||['장마감','야간'].includes(current.category)?m.asof:m.archive?.[current.id];
+    if(!t||!m.frames[t]||(!latest&&current.category==='장전'))return hide();
+    const lag=latest&&t!=='15:30'&&(failed||Date.now()>=stamp(m.day,t)+(t==='15:20'?10:1)*60000);
+    const key=[m.day,t,lag].join('/');
+    if(pair.dataset.key!==key)hide();
+    const cards=m.frames[t].map(s=>card(s,m,t,lag));
+    try{
+      await Promise.all(cards.map(c=>c.querySelector('img').decode()));
+      if(n!==version)return;
+      pair.replaceChildren(...cards);
+      pair.dataset.key=key;pair.hidden=false;
+    }catch{if(n===version)hide();}
+  }
+  async function refresh(){
+    if(busy||document.hidden)return;
+    busy=true;
+    const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),12000);
+    try{
+      const r=await fetch(feed,{cache:'no-store',credentials:'omit',redirect:'error',signal:ctrl.signal});
+      if([401,403,404,410].includes(r.status)){snapshot=undefined;return;}
+      if(!r.ok)throw Error();
+      const next=await r.json();
+      if(!valid(next)||(snapshot&&next.day+next.asof<snapshot.day+snapshot.asof))throw Error();
+      snapshot=next;failed=false;
+    }catch{failed=true;}
+    finally{
+      clearTimeout(timeout);busy=false;
+      show();
+      clearTimeout(timer);
+      if(!document.hidden)timer=setTimeout(refresh,60000);
+    }
+  }
+  new MutationObserver(show).observe(document.getElementById('flow'),{childList:true});
+  document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)refresh();});
+  window.addEventListener('pageshow',e=>{if(e.persisted)refresh();});
+  document.addEventListener('DOMContentLoaded',refresh,{once:true});
+})();
+</script>
+</body></html>
