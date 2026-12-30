@@ -316,7 +316,7 @@ function breadth(s){
  if(diff){data.코스피=[number(diff[1])];data.코스닥=[-number(diff[2])]}
  for(const seg of s.split(/(?=코스피|코스닥)/)){
   const k=seg.slice(0,3);if(!['코스피','코스닥'].includes(k)||data[k])continue;
-  const m=seg.match(/상승 ([\d,]+)개, 하락 ([\d,]+)개, 보합 ([\d,]+)개/)||seg.match(/([\d,]+)개가 오르고 ([\d,]+)개가 내렸습니다\. ([\d,]+)개는 보합/);
+  const m=seg.match(/([\d,]+)개가 오르고 ([\d,]+)개가 내렸습니다\. 보합은 ([\d,]+)개/)||seg.match(/(?:상승|오른 종목) ([\d,]+)개, (?:하락|내린 종목) ([\d,]+)개, 보합 ([\d,]+)개/)||seg.match(/([\d,]+)개가 오르고 ([\d,]+)개가 내렸습니다\. ([\d,]+)개는 보합/);
   if(m)data[k]=m.slice(1).map(number)
  }
  return data
@@ -377,7 +377,7 @@ function showTrends(parts){
  for(const line of lines){
   if(line==='업종별 흐름'){within=true;continue}
   if(/^(함께 봐야 할 변수|시장 전망|주요 출처|한 줄 정리)$/.test(line))within=false;
-  const m=line.match(/^(.{1,40}?)(?:\s+—\s+|\s{2,}·\s{2,})(.+)$/);
+  const m=line.match(/^(.{1,40}?)(?:\s+비교 종목\s*[:：]\s*|\s+—\s+|\s{2,}·\s{2,})(.+)$/);
   if(m&&(within||/%|보합|미확인/.test(m[2])))groups.push(m.slice(1));
   else if(within)themes.push(line)
  }
