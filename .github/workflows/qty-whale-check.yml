@@ -110,6 +110,28 @@ jobs:
               if(!ok)await sleep(18000)
             }
             if(!ok)throw Error('The live page did not pass both Whale viewport checks')
+            const resources = async()=> {
+              const resp=await send('Runtime.evaluate',{returnByValue:true,expression:
+                "performance.getEntriesByType('resource').filter(r=>r.name===new URL('./workspace/index-minutes.json',document.baseURI).href&&r.responseEnd>0).map(r=>r.startTime)"})
+              return resp.result.value
+            }
+            const first=await resources()
+            if(!first.length)throw Error('No initial request')
+            const limit=Date.now()+85000
+            let repeated=false
+            while(Date.now()<limit&&!repeated) {
+              await sleep(2000)
+              const marks=await resources()
+              if(marks.length<=first.length)continue
+              const elapsed=Math.round(marks[first.length]-first[first.length-1])
+              const cards=await send('Runtime.evaluate',{expression:'('+inspect.toString()+')()',returnByValue:true})
+              if(elapsed>=59000 && cards.result.value?.loaded===2) {
+                console.log('Whale automatic refresh verified',elapsed,'ms, both charts visible')
+                repeated=true
+              }
+            }
+            if(!repeated) throw Error('No verified automatic refresh')
+
           } finally {
             if(proc.exitCode===null&&proc.signalCode===null) {
               proc.stdio[3].write(JSON.stringify({id:++seq,method:'Browser.close'})+'\0')
